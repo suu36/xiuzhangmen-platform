@@ -1,0 +1,147 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  # - "first_rules.yml"
+  # - "second_rules.yml"
+
+scrape_configs:
+  # Prometheus自身监控
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # 修掌门后端服务监控
+  - job_name: 'xiuzhangmen-backend'
+    static_configs:
+      - targets: 
+        - 'user-service:8080'
+        - 'order-service:8080'
+        - 'payment-service:8080'
+        - 'master-service:8080'
+        - 'enterprise-service:8080'
+        - 'message-service:8080'
+        - 'file-service:8080'
+    metrics_path: '/actuator/prometheus'
+    scrape_interval: 10s
+
+  # 前端应用监控
+  - job_name: 'xiuzhangmen-frontend'
+    static_configs:
+      - targets: 
+        - 'c-app:3000'
+        - 'b-app:3000'
+        - 'e-app:3000'
+        - 'admin-web:3000'
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+
+  # 基础设施监控
+  - job_name: 'mysql'
+    static_configs:
+      - targets: ['mysql:3306']
+    scrape_interval: 30s
+
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis:6379']
+    scrape_interval: 30s
+
+  - job_name: 'clickhouse'
+    static_configs:
+      - targets: ['clickhouse:8123']
+    scrape_interval: 30s
+
+  - job_name: 'pulsar'
+    static_configs:
+      - targets: ['pulsar:8080']
+    scrape_interval: 30s
+
+  - job_name: 'kong'
+    static_configs:
+      - targets: ['kong:8001']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+
+  # Node Exporter (系统监控)
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+    scrape_interval: 30s
+
+  # cAdvisor (容器监控)
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+    scrape_interval: 30s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          # - alertmanager:9093
+
+# 告警规则
+groups:
+  - name: xiuzhangmen-alerts
+    rules:
+      # 服务可用性告警
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "服务 {{ $labels.instance }} 不可用"
+          description: "服务 {{ $labels.instance }} 已经停止响应超过1分钟"
+
+      # 高CPU使用率告警
+      - alert: HighCPUUsage
+        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU使用率过高 {{ $labels.instance }}"
+          description: "CPU使用率超过80%"
+
+      # 高内存使用率告警
+      - alert: HighMemoryUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "内存使用率过高 {{ $labels.instance }}"
+          description: "内存使用率超过85%"
+
+      # 磁盘空间告警
+      - alert: DiskSpaceLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "磁盘空间不足 {{ $labels.instance }}"
+          description: "磁盘使用率超过90%"
+
+      # API响应时间告警
+      - alert: HighAPILatency
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, instance)) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API响应时间过高 {{ $labels.instance }}"
+          description: "P95响应时间超过1秒"
+
+      # 错误率告警
+      - alert: HighErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) by (instance) / sum(rate(http_requests_total[5m])) by (instance) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "错误率过高 {{ $labels.instance }}"
+          description: "5xx错误率超过5%"

@@ -1,0 +1,155 @@
+version: '3.8'
+
+services:
+  # MySQL数据库
+  mysql:
+    image: mysql:8.0
+    container_name: xiuzhangmen-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root123456
+      MYSQL_DATABASE: xiuzhangmen
+      MYSQL_USER: xiuzhangmen
+      MYSQL_PASSWORD: xiuzhangmen123
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # Redis缓存
+  redis:
+    image: redis:7-alpine
+    container_name: xiuzhangmen-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # ClickHouse分析数据库
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    container_name: xiuzhangmen-clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # Apache Pulsar消息队列
+  pulsar:
+    image: apachepulsar/pulsar:latest
+    container_name: xiuzhangmen-pulsar
+    ports:
+      - "8080:8080"
+      - "6650:6650"
+    environment:
+      PULSAR_MEM: "2G"
+    volumes:
+      - pulsar_data:/pulsar/data
+      - pulsar_conf:/pulsar/conf
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # Kong API网关
+  kong:
+    image: kong:3.4
+    container_name: xiuzhangmen-kong
+    ports:
+      - "8000:8000"
+      - "8443:8443"
+      - "8001:8001"
+      - "8444:8444"
+    environment:
+      KONG_DATABASE: "off"
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_ADMIN_GUI_URL: http://localhost:8002
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # Prometheus监控
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: xiuzhangmen-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # Grafana可视化
+  grafana:
+    image: grafana/grafana:latest
+    container_name: xiuzhangmen-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin123
+    volumes:
+      - grafana_data:/var/lib/grafana
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # Node Exporter (系统监控)
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: xiuzhangmen-node-exporter
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+  # cAdvisor (容器监控)
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: xiuzhangmen-cadvisor
+    ports:
+      - "8081:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks:
+      - xiuzhangmen-network
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  redis_data:
+  clickhouse_data:
+  pulsar_data:
+  pulsar_conf:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  xiuzhangmen-network:
+    driver: bridge
